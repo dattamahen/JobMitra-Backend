@@ -62,8 +62,8 @@ async def _run_due_campaigns() -> None:
 async def _engagement_scheduler_loop() -> None:
     """Background loop — checks every hour."""
     while True:
-        await asyncio.sleep(CHECK_INTERVAL_SECONDS)
         await _run_due_campaigns()
+        await asyncio.sleep(CHECK_INTERVAL_SECONDS)
 
 
 def start_engagement_scheduler() -> None:
