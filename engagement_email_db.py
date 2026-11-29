@@ -3,6 +3,7 @@ Database operations for the engagement email campaign system.
 All eligibility queries use MongoDB aggregation with $lookup against
 engagement_send_log to enforce per-user cooldowns.
 """
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import AsyncGenerator
@@ -243,15 +244,29 @@ class EngagementEmailDB:
             yield doc
 
     async def get_recent_jobs(self, days: int = 7, limit: int = 5) -> list[dict]:
-        """Return up to `limit` active jobs posted in the last `days` days."""
+        """Return up to `limit` active jobs posted in the last `days` days from both jobs and internal_jobs."""
         cutoff = datetime.utcnow() - timedelta(days=days)
-        jobs = []
-        async for job in db.database["jobs"].find(
-            {"is_active": True, "posted_date": {"$gte": cutoff}},
-            {"_id": 0, "job_id": 1, "title": 1, "company": 1, "location": 1, "employment_type": 1},
-        ).sort("posted_date", -1).limit(limit):
-            jobs.append(job)
-        return jobs
+        projection = {"_id": 0, "title": 1, "company": 1, "location": 1, "employment_type": 1}
+
+        hr_jobs, internal_jobs = await asyncio.gather(
+            db.database["jobs"].find(
+                {"is_active": True, "posted_date": {"$gte": cutoff}},
+                {**projection, "job_id": 1},
+            ).sort("posted_date", -1).to_list(length=limit),
+            db.database["internal_jobs"].find(
+                {"is_active": True, "status": "active", "posted_date": {"$gte": cutoff}},
+                {**projection, "internal_job_id": 1},
+            ).sort("posted_date", -1).to_list(length=limit),
+        )
+
+        # Normalise internal_job_id → job_id for uniform email template
+        for job in internal_jobs:
+            job["job_id"] = job.pop("internal_job_id")
+            job.setdefault("employment_type", "referral")
+
+        combined = hr_jobs + internal_jobs
+        combined.sort(key=lambda j: j.get("posted_date", datetime.min), reverse=True)
+        return combined[:limit]
 
     async def seed_default_configs(self) -> None:
         """Insert default campaign configs if the collection is empty."""
