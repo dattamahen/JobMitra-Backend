@@ -7,18 +7,19 @@ Plan configuration is read from the subscription_plans collection.
 
 import logging
 from datetime import datetime
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from db import db
 from config import settings
 from activity_tracker import log_user_activity
+from auth_endpoints import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Credits & Payments"])
 
 # Fallback constants (used only if DB lookup fails)
 _FALLBACK_FREE = {"cv_downloads": 2, "mock_interviews": 2, "amount": 0}
-_FALLBACK_PAID = {"cv_downloads": 10, "mock_interviews": 10, "amount": 149, "upi_id": "jobmouka@upi"}
+_FALLBACK_PAID = {"cv_downloads": 10, "mock_interviews": 10, "amount": 149, "payment_link": ""}
 
 MAX_PAYMENT_HISTORY = 50
 PAYMENTS_COLLECTION = "payments"
@@ -174,7 +175,6 @@ async def get_active_subscription_plan():
         "currency": plan.get("currency", "INR"),
         "cv_downloads": plan.get("cv_downloads", 10),
         "mock_interviews": plan.get("mock_interviews", 10),
-        "upi_id": plan.get("upi_id", "jobmouka@upi"),
         "payment_link": plan.get("payment_link", ""),
         "benefits": plan.get("benefits", []),
     }
@@ -311,14 +311,20 @@ async def deduct_credit(req: DeductCreditRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/api/v1/payments/create-link")
-async def create_payment_link(body: dict = None):
-    """Return the Razorpay payment link for the active plan. Used by subscription and contest flows."""
-    plan = await _get_paid_plan()
-    link = plan.get("payment_link", "")
-    if not link:
-        raise HTTPException(status_code=503, detail="Payment link not configured.")
-    return {"payment_url": link, "amount": plan.get("amount", 0), "currency": plan.get("currency", "INR")}
+@router.post("/api/v1/subscription/declined")
+async def subscription_declined(current_user: dict = Depends(get_current_user)):
+    """Called when a user dismisses the internal jobs subscription dialog. Sends a follow-up email."""
+    import asyncio
+    from email_service import email_service
+    user_id = current_user.get("user_id", "")
+    email = current_user.get("email", "")
+    first_name = (current_user.get("first_name") or current_user.get("full_name", "")).split()[0]
+    if email:
+        asyncio.create_task(
+            asyncio.to_thread(email_service.send_subscription_declined_email, email, first_name or "there")
+        )
+    logger.info("Subscription declined by user: %s", user_id)
+    return {"success": True, "message": "Noted"}
 
 
 @router.get("/api/v1/users/{user_id}/payment-history")
