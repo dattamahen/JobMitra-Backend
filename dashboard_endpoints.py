@@ -25,6 +25,42 @@ router = APIRouter()
 job_db = JobDatabase()
 
 
+# City alias map — maps user-entered variants to canonical DB values (regex alternation)
+_CITY_ALIASES: dict[str, str] = {
+    "bengaluru": "bangalore",
+    "bangalore": "bangalore",
+    "bombay": "mumbai",
+    "mumbai": "mumbai",
+    "madras": "chennai",
+    "chennai": "chennai",
+    "calcutta": "kolkata",
+    "kolkata": "kolkata",
+    "new delhi": "delhi",
+    "delhi": "delhi",
+    "gurugram": "gurgaon",
+    "gurgaon": "gurgaon",
+    "noida": "noida",
+    "pune": "pune",
+    "hyderabad": "hyderabad",
+    "ahmedabad": "ahmedabad",
+}
+
+# Reverse map: canonical → all aliases (for regex OR matching)
+_CITY_CANONICAL_TO_ALIASES: dict[str, list[str]] = {}
+for _alias, _canonical in _CITY_ALIASES.items():
+    _CITY_CANONICAL_TO_ALIASES.setdefault(_canonical, []).append(_alias)
+
+
+def _build_location_regex(location: str):
+    """Return a MongoDB $regex pattern that matches all known aliases for a city."""
+    normalized = location.strip().lower()
+    canonical = _CITY_ALIASES.get(normalized, normalized)
+    aliases = _CITY_CANONICAL_TO_ALIASES.get(canonical, [canonical])
+    # Build alternation pattern: bangalore|bengaluru
+    pattern = "|".join(set(aliases))
+    return {"$regex": pattern, "$options": "i"}
+
+
 class JobSearchRequest(BaseModel):
     """Request body schema for job search with user skills."""
     page: int = 1
@@ -824,44 +860,39 @@ def calculate_job_match_score(job, user_skills, user_certifications, user_experi
                 matched_skills.append(f"{user_skill} ? {job_skill}")
                 break  # Only count each user skill once
     
-    # Calculate match percentage based on user's skills
-    user_skills_match_percentage = skills_matched / len(user_skills_lower)
-    
-    logger.debug("Skills matched: %d/%d = %.2f%%", skills_matched, len(user_skills_lower), user_skills_match_percentage * 100)
-    
-    # BONUS SCORING
-    bonus_score = 0.0
-    
+    # Score = matched / job_required_skills (how well user covers the job's needs).
+    # Blend with user-side coverage to reward breadth of match.
+    job_required_count = len([s for s in job.get("skills_required", []) if s and s.strip()]) or len(job_skills_lower)
+    job_coverage = skills_matched / max(job_required_count, 1)   # how much of the job the user covers
+    user_coverage = skills_matched / len(user_skills_lower)       # how much of the user's skills are relevant
+    blended = (job_coverage * 0.6) + (user_coverage * 0.4)        # weight job coverage higher
+
+    logger.debug("Skills matched: %d | job_cov=%.2f user_cov=%.2f blended=%.2f",
+                 skills_matched, job_coverage, user_coverage, blended)
+
     # Certification bonus
-    if user_certs_lower and job_skills_lower:
-        cert_matches = 0
+    bonus_score = 0.0
+    if user_certs_lower:
         for cert in user_certs_lower:
             for job_skill in job_skills_lower:
                 if cert in job_skill or job_skill in cert:
-                    cert_matches += 1
+                    bonus_score += 0.05
                     break
-        if cert_matches > 0:
-            bonus_score += 0.1  # 10% bonus for certification matches
-    
-    # Experience keywords bonus (from job description)
+        bonus_score = min(bonus_score, 0.1)
+
+    # Experience keywords bonus
     if user_exp_keywords and job.get("description"):
         description = job["description"].lower()
-        exp_matches = 0
-        for keyword in user_exp_keywords[:10]:  # Limit to top 10 keywords
-            if keyword in description:
-                exp_matches += 1
-        if exp_matches >= 3:  # Need at least 3 experience matches
-            bonus_score += 0.05  # 5% bonus for experience alignment
-    
-    # Calculate final score
-    final_score = user_skills_match_percentage + bonus_score
-    final_score = min(final_score, 1.0)  # Cap at 100%
-    
-    # Apply minimum threshold: include if user has 20-30% skill match
-    if user_skills_match_percentage >= 0.20:
+        exp_matches = sum(1 for kw in user_exp_keywords[:10] if kw in description)
+        if exp_matches >= 3:
+            bonus_score += 0.05
+
+    final_score = min(blended + bonus_score, 1.0)
+
+    # Minimum threshold: at least 1 skill must match and job coverage >= 10%
+    if skills_matched >= 1 and job_coverage >= 0.10:
         return final_score
-    else:
-        return 0.0
+    return 0.0
 
 
 @router.post("/jobs", tags=["Jobs"])
@@ -920,7 +951,19 @@ async def get_job_listings(
                 {"skills_preferred": keyword_regex}
             ]
         
-        # Apply filters (ignoring location, salary as per requirement)
+        # Apply filters
+        if location and location not in ["all", ""]:
+            loc_term = location.replace("-", " ").strip()
+            if loc_term.lower() == "remote":
+                query["location.is_remote"] = True
+            else:
+                loc_regex = _build_location_regex(loc_term)
+                loc_condition = [{"location.city": loc_regex}, {"location.state": loc_regex}]
+                if "$or" in query:
+                    query["$and"] = [{"$or": query.pop("$or")}, {"$or": loc_condition}]
+                else:
+                    query["$or"] = loc_condition
+
         if experience_level and experience_level not in ["all", "All Levels"]:
             query["experience_level"] = experience_level.replace("-", "_")
         
@@ -971,9 +1014,11 @@ async def get_job_listings(
             
             all_jobs.append(job)
         
-        # Remove jobs with zero match score (no skill overlap)
-        # Exception: keep jobs the user already applied to (always show their applications)
-        all_jobs = [job for job in all_jobs if job["match_score"] > 0.0 or job.get("already_applied")]
+        # Only apply skill-match filtering when no explicit search filters are active.
+        # When the user searches by keyword/location/etc., show all matching jobs regardless of skill score.
+        has_explicit_filters = bool(keywords or location or experience_level or employment_type or job_type)
+        if not has_explicit_filters:
+            all_jobs = [job for job in all_jobs if job["match_score"] > 0.0 or job.get("already_applied")]
 
         # Sort by match score (highest first), then by posted_date (newest first) for ties
         all_jobs.sort(key=lambda x: (x["match_score"], x.get("posted_date", "")), reverse=True)

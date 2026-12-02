@@ -15,6 +15,7 @@ from email_constants import (
     MockInterviewNudgeEmail,
     ProjectContestNudgeEmail,
     JobDigestEmail,
+    SubscriptionDeclinedEmail,
     PasswordResetEmail,
     VerificationEmail,
     AuthFailureEmail,
@@ -71,28 +72,39 @@ class EmailService:
 <style>
   *{{box-sizing:border-box;margin:0;padding:0}}
   body{{font-family:'Segoe UI',Arial,sans-serif;background:#f0f2f5;color:#1a1a2e;line-height:1.6}}
-  .wrap{{max-width:600px;margin:40px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(72,49,175,.12)}}
-  .header{{background:linear-gradient(135deg,#4831af 0%,#3a2590 100%);padding:36px 40px;text-align:center}}
+  .wrap{{max-width:600px;margin:20px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(72,49,175,.12)}}
+  .header{{background:linear-gradient(135deg,#4831af 0%,#3a2590 100%);padding:28px 24px;text-align:center}}
   .logo-mark{{display:inline-block;width:48px;height:48px;background:rgba(255,255,255,.15);border-radius:12px;font-size:20px;font-weight:800;color:#fff;line-height:48px;margin-bottom:12px}}
   .logo-name{{font-size:22px;font-weight:700;color:#fff;letter-spacing:.5px}}
   .logo-name span{{color:#a78bfa}}
   .headline{{font-size:15px;color:rgba(255,255,255,.8);margin-top:6px}}
-  .body{{padding:36px 40px}}
+  .body{{padding:28px 24px}}
   .body p{{margin-bottom:14px;font-size:15px;color:#374151}}
-  .btn{{display:inline-block;padding:13px 32px;background:linear-gradient(135deg,#4831af,#3a2590);color:#fff!important;text-decoration:none;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0}}
+  .btn{{display:inline-block;padding:13px 28px;background:linear-gradient(135deg,#4831af,#3a2590);color:#fff!important;text-decoration:none;border-radius:8px;font-weight:600;font-size:15px;margin:8px 0}}
   .btn-wrap{{text-align:center;margin:24px 0}}
   .divider{{border:none;border-top:1px solid #e5e7eb;margin:24px 0}}
   .code-box{{text-align:center;margin:20px 0}}
-  .code{{display:inline-block;font-size:34px;font-weight:800;letter-spacing:8px;color:#4831af;background:#f0eef5;padding:14px 32px;border-radius:10px}}
+  .code{{display:inline-block;font-size:28px;font-weight:800;letter-spacing:6px;color:#4831af;background:#f0eef5;padding:12px 20px;border-radius:10px;word-break:break-all}}
   .link-box{{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;word-break:break-all;font-size:13px;color:#4831af;margin:12px 0}}
   .feature-list{{list-style:none;margin:12px 0 20px}}
   .feature-list li{{padding:7px 0;font-size:14px;color:#4b5563;border-bottom:1px solid #f3f4f6}}
   .feature-list li:last-child{{border-bottom:none}}
   .feature-list li::before{{content:"✓";color:#4831af;font-weight:700;margin-right:10px}}
   .note{{font-size:13px;color:#6b7280;margin-top:4px}}
-  .footer{{background:#f9fafb;border-top:1px solid #e5e7eb;padding:20px 40px;text-align:center}}
+  .footer{{background:#f9fafb;border-top:1px solid #e5e7eb;padding:16px 24px;text-align:center}}
   .footer p{{font-size:12px;color:#9ca3af;margin-bottom:4px}}
   .footer a{{color:#4831af;text-decoration:none}}
+  table{{width:100%!important;max-width:100%!important}}
+  td{{word-break:break-word}}
+  img{{max-width:100%!important;height:auto!important}}
+  @media only screen and (max-width:480px){{
+    .wrap{{margin:0!important;border-radius:0!important}}
+    .header{{padding:24px 16px!important}}
+    .body{{padding:20px 16px!important}}
+    .footer{{padding:14px 16px!important}}
+    .btn{{display:block!important;text-align:center!important;padding:14px 16px!important}}
+    .code{{font-size:22px!important;letter-spacing:4px!important;padding:10px 14px!important}}
+  }}
 </style>
 </head>
 <body>
@@ -690,6 +702,12 @@ class EmailService:
         ctx = dict(first_name=first_name, frontend_url=self.frontend_url)
         html = self._build_email(ProjectContestNudgeEmail.HEADLINE, ProjectContestNudgeEmail.BODY.format(**ctx))
         return self.send_email(to_email, ProjectContestNudgeEmail.SUBJECT.format(**ctx), html)
+
+    def send_subscription_declined_email(self, to_email: str, first_name: str) -> bool:
+        """Send a follow-up email when a user declines the internal jobs subscription dialog."""
+        ctx = dict(first_name=first_name, frontend_url=self.frontend_url)
+        html = self._build_email(SubscriptionDeclinedEmail.HEADLINE, SubscriptionDeclinedEmail.BODY.format(**ctx))
+        return self.send_email(to_email, SubscriptionDeclinedEmail.SUBJECT.format(**ctx), html)
 
     def send_job_digest_email(
         self, to_email: str, first_name: str, jobs: list[dict]

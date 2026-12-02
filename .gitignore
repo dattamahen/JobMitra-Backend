@@ -146,6 +146,7 @@ create_test_*.py
 update_*.py
 reset_*.py
 migrate_*.py
+_*.py
 
 # Allow test files in tests/ directory
 !tests/
