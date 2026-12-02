@@ -12,6 +12,7 @@ from typing import Optional, Dict, Any, List
 
 from db import db
 from internal_job_schemas import InternalJobPostRequest, InternalJobSearchFilters
+from dashboard_endpoints import _build_location_regex
 
 logger = logging.getLogger(__name__)
 
@@ -144,10 +145,19 @@ class InternalJobDatabase:
                     {"title": regex},
                     {"company": regex},
                     {"description": regex},
-                    {"skills_required": {"$in": [regex]}}
+                    {"skills_required": regex}
                 ]
-            if filters.location:
-                query["location.city"] = {"$regex": filters.location, "$options": "i"}
+            if filters.location and filters.location not in ["all", ""]:
+                loc_term = filters.location.replace("-", " ").strip()
+                if loc_term.lower() == "remote":
+                    query["location.is_remote"] = True
+                else:
+                    loc_regex = _build_location_regex(loc_term)
+                    loc_condition = [{"location.city": loc_regex}, {"location.state": loc_regex}]
+                    if "$or" in query:
+                        query["$and"] = [{"$or": query.pop("$or")}, {"$or": loc_condition}]
+                    else:
+                        query["$or"] = loc_condition
             if filters.experience_level and filters.experience_level != "all":
                 query["experience_level"] = filters.experience_level
             if filters.employment_type and filters.employment_type != "all":

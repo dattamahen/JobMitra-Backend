@@ -161,8 +161,8 @@ class JobDatabase:
                     {"title": keyword_regex},
                     {"company": keyword_regex},
                     {"description": keyword_regex},
-                    {"skills_required": {"$in": [keyword_regex]}},
-                    {"skills_preferred": {"$in": [keyword_regex]}}
+                    {"skills_required": keyword_regex},
+                    {"skills_preferred": keyword_regex}
                 ]
             
             # Location filter

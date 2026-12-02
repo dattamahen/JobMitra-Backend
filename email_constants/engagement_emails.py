@@ -85,3 +85,23 @@ class JobDigestEmail:
     <p class="note">To stop receiving the weekly job digest, update your notification
     preferences in Settings.</p>
     """
+
+
+class SubscriptionDeclinedEmail:
+    SUBJECT = "You still have access to referral-only jobs on JobMouka"
+    HEADLINE = "Those internal jobs are still waiting"
+    BODY = """
+    <p>Hi {first_name},</p>
+    <p>You just skipped access to <strong>referral-only jobs</strong> — roles posted by
+    employees at their own companies, before they appear on any public job portal.</p>
+    <p>These are not the same as regular job listings. Candidates who apply through internal
+    referrals are shortlisted at a significantly higher rate than those who apply through
+    public portals.</p>
+    <p>Every day you wait, other candidates are applying to those same roles.</p>
+    <div class="btn-wrap">
+      <a href="{frontend_url}/dashboard/internal-job-market" class="btn">View Internal Jobs</a>
+    </div>
+    <hr class="divider"/>
+    <p class="note">You received this because you viewed an internal job listing on JobMouka.
+    To stop receiving these reminders, update your notification preferences in Settings.</p>
+    """

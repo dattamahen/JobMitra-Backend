@@ -44,6 +44,7 @@ from email_constants.engagement_emails import (
     MockInterviewNudgeEmail,
     ProjectContestNudgeEmail,
     JobDigestEmail,
+    SubscriptionDeclinedEmail,
 )
 
 __all__ = [
@@ -74,4 +75,5 @@ __all__ = [
     "MockInterviewNudgeEmail",
     "ProjectContestNudgeEmail",
     "JobDigestEmail",
+    "SubscriptionDeclinedEmail",
 ]
