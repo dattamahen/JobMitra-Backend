@@ -18,4 +18,9 @@ RUN pip install --no-cache-dir google-genai>=1.0.0 && \
 
 COPY . .
 
+# Remove any stale bytecode that could shadow the local email_constants package
+RUN find /app -name "*.pyc" -delete && find /app -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+# Verify email_constants resolves from /app, not a pip namespace package
+RUN python -c "import email_constants; import os; assert '/app' in os.path.abspath(email_constants.__file__), f'Wrong location: {email_constants.__file__}'"
+
 CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]
