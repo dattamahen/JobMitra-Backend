@@ -8,22 +8,22 @@ Template variables use Python str.format() named placeholders:
   {first_name}, {last_name}, {user_email}, {app_name}, {frontend_url}, etc.
 """
 
-from email_constants.auth_emails import (
+from .auth_emails import (
     WelcomeEmail,
     PasswordResetEmail,
     VerificationEmail,
     AuthFailureEmail,
 )
-from email_constants.admin_emails import (
+from .admin_emails import (
     NewUserAdminEmail,
     CvDownloadAdminEmail,
     CvDownloadUserNudgeEmail,
 )
-from email_constants.job_emails import (
+from .job_emails import (
     InternalJobAppliedPosterEmail,
     InternalJobAppliedCandidateEmail,
 )
-from email_constants.contest_emails import (
+from .contest_emails import (
     ContestSubmissionAckEmail,
     ContestMemberOtpEmail,
     ContestTeamInviteNewUserEmail,
@@ -39,7 +39,7 @@ from email_constants.contest_emails import (
     ContestWinnerEmail,
     ContestEliminatedEmail,
 )
-from email_constants.engagement_emails import (
+from .engagement_emails import (
     ProfileNudgeEmail,
     MockInterviewNudgeEmail,
     ProjectContestNudgeEmail,
