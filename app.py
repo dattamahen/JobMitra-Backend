@@ -87,21 +87,11 @@ from engagement_email_endpoints import router as engagement_router
 from location_endpoints import router as location_router
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """
-    Application lifespan context manager.
-    Handles startup and shutdown events for the FastAPI application.
-    """
-    # Startup
-    logger.info("Starting JobMitra Backend API...")
+async def _background_startup() -> None:
+    """Run heavy startup tasks after the server is already accepting connections."""
     try:
         await db.connect_to_mongo()
         logger.info("Database connection established (fallback=%s)", db.fallback_mode)
-        # Ensure indexes exist for optimal query performance
-        if not db.fallback_mode:
-            from db_indexes import ensure_indexes
-            await ensure_indexes(db.database)
     except Exception as e:
         logger.error("Failed to connect to database: %s", e)
 
@@ -112,41 +102,66 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Redis cache unavailable: %s", e)
 
-    # Run immediate sweep on startup, then start periodic background loop
-    from job_expiry_scheduler import start_expiry_scheduler
-    if not db.fallback_mode:
-        from job_expiry_scheduler import expire_stale_jobs
+    if db.fallback_mode:
+        logger.warning("Running in fallback mode — skipping index/seed/scheduler tasks")
+        return
+
+    # Indexes
+    try:
+        from db_indexes import ensure_indexes
+        await ensure_indexes(db.database)
+    except Exception as e:
+        logger.error("Index creation failed: %s", e)
+
+    # Job expiry sweep + scheduler
+    try:
+        from job_expiry_scheduler import start_expiry_scheduler, expire_stale_jobs
         archived = await expire_stale_jobs()
         if archived:
             logger.info("Startup sweep: archived %d stale job(s)", archived)
-        # Expire internal jobs older than 15 days
         from internal_job_db import internal_job_db as _ijdb
         expired_internal = await _ijdb.expire_stale()
         if expired_internal:
             logger.info("Startup sweep: expired %d internal job(s)", expired_internal)
-    start_expiry_scheduler()
+        start_expiry_scheduler()
+    except Exception as e:
+        logger.error("Job expiry scheduler failed: %s", e)
 
-    # Contest level scheduler — auto-advances entries between levels on time gates
-    from contest_scheduler import start_contest_scheduler, run_contest_level_sweep
-    if not db.fallback_mode:
+    # Contest scheduler
+    try:
+        from contest_scheduler import start_contest_scheduler, run_contest_level_sweep
         await run_contest_level_sweep()
-    start_contest_scheduler()
+        start_contest_scheduler()
+    except Exception as e:
+        logger.error("Contest scheduler failed: %s", e)
 
-    # Engagement email scheduler — fires campaigns on their UTC schedule
-    from engagement_scheduler import start_engagement_scheduler
-    if not db.fallback_mode:
+    # Engagement email scheduler
+    try:
+        from engagement_scheduler import start_engagement_scheduler
         from engagement_email_db import engagement_email_db
         await engagement_email_db.seed_default_configs()
-    start_engagement_scheduler()
+        start_engagement_scheduler()
+    except Exception as e:
+        logger.error("Engagement scheduler failed: %s", e)
 
-    # Seed location data
-    if not db.fallback_mode:
+    # Location seed
+    try:
         from location_db import location_db as _loc_db
         await _loc_db.seed()
+    except Exception as e:
+        logger.error("Location seed failed: %s", e)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Application lifespan context manager.
+    Starts the server immediately, then runs heavy init in the background.
+    """
+    logger.info("Starting JobMitra Backend API...")
+    # Fire-and-forget — server binds to port before any DB/index work
+    asyncio.create_task(_background_startup())
     yield
-
-    # Shutdown
     logger.info("Shutting down JobMitra Backend API...")
     await db.close_mongo_connection()
 
@@ -337,5 +352,3 @@ def create_app() -> FastAPI:
         }
 
     return app
-
-app = create_app()
