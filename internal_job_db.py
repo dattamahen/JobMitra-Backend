@@ -104,11 +104,22 @@ class InternalJobDatabase:
             logger.error("get internal job: %s", e)
             return None
 
-    async def get_by_poster(self, user_id: str, page: int = 1, per_page: int = 20) -> Dict[str, Any]:
+    async def get_by_poster(
+        self, user_id: str, page: int = 1, per_page: int = 20,
+        status: Optional[str] = None, has_applications: Optional[bool] = None
+    ) -> Dict[str, Any]:
         """Jobs posted by a specific user — for Refer & Hire section."""
         try:
             skip = (page - 1) * per_page
-            query = {"posted_by_user_id": user_id}
+            query: Dict[str, Any] = {"posted_by_user_id": user_id}
+            if status == "active":
+                query["is_active"] = True
+            elif status == "inactive":
+                query["is_active"] = False
+            if has_applications is True:
+                query["applications_count"] = {"$gt": 0}
+            elif has_applications is False:
+                query["applications_count"] = 0
             total = await db.database[COLLECTION].count_documents(query)
             cursor = db.database[COLLECTION].find(query).sort("posted_date", -1).skip(skip).limit(per_page)
             jobs = []
@@ -137,7 +148,20 @@ class InternalJobDatabase:
     async def search(self, filters: InternalJobSearchFilters, user_id: Optional[str] = None) -> Dict[str, Any]:
         """Search active internal jobs — for Internal Job Market (paid)."""
         try:
-            query: Dict[str, Any] = {"is_active": True, "status": "active"}
+            query: Dict[str, Any] = {}
+            if filters.status == "active":
+                query["is_active"] = True
+                query["status"] = "active"
+            elif filters.status == "inactive":
+                query["is_active"] = False
+            else:
+                # default: only active
+                query["is_active"] = True
+                query["status"] = "active"
+            if filters.has_applications is True:
+                query["applications_count"] = {"$gt": 0}
+            elif filters.has_applications is False:
+                query["applications_count"] = 0
 
             if filters.keywords:
                 regex = {"$regex": filters.keywords, "$options": "i"}

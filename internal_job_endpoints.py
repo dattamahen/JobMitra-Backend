@@ -399,10 +399,12 @@ async def get_my_internal_applications(
 async def get_my_posts(
     page: int = 1,
     per_page: int = 20,
+    status: Optional[str] = None,
+    has_applications: Optional[bool] = None,
     current_user: dict = Depends(get_current_user)
 ):
     """Refer & Hire — jobs posted by the current user."""
-    result = await internal_job_db.get_by_poster(current_user["user_id"], page, per_page)
+    result = await internal_job_db.get_by_poster(current_user["user_id"], page, per_page, status, has_applications)
     return result
 
 
@@ -413,6 +415,8 @@ async def search_internal_jobs(
     experience_level: Optional[str] = None,
     employment_type: Optional[str] = None,
     job_type: Optional[str] = None,
+    status: Optional[str] = None,
+    has_applications: Optional[bool] = None,
     page: int = 1,
     per_page: int = 10,
     current_user: dict = Depends(get_current_user)
@@ -424,6 +428,8 @@ async def search_internal_jobs(
         experience_level=experience_level,
         employment_type=employment_type,
         job_type=job_type,
+        status=status,
+        has_applications=has_applications,
         page=page,
         per_page=per_page
     )

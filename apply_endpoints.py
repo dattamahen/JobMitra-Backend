@@ -66,6 +66,15 @@ async def apply_for_job(
         user_id = current_user["user_id"]
         job_id = request.job_id
 
+        # Pay gate for internal jobs
+        if request.source == "internal_jobs":
+            from internal_job_endpoints import _is_paid
+            if not _is_paid(current_user):
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail="Applying to internal jobs requires an active subscription (₹149/month)."
+                )
+
         # Check if job exists and is still active
         if request.source == "internal_jobs":
             job = await db.database["internal_jobs"].find_one({"internal_job_id": job_id})
