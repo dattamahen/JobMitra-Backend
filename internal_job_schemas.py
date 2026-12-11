@@ -96,6 +96,8 @@ class InternalJobSearchFilters(BaseModel):
     experience_level: Optional[str] = None
     employment_type: Optional[str] = None
     job_type: Optional[str] = None
+    status: Optional[str] = None          # "active" | "inactive" | None (default: active only)
+    has_applications: Optional[bool] = None
     page: int = 1
     per_page: int = 10
 
