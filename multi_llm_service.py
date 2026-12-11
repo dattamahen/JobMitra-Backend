@@ -2,9 +2,9 @@
 Multi-LLM Service — Cross-provider fallback chain.
 
 Fallback order (per task_type):
-  fast    : gemini-2.0-flash → gemini-1.5-flash → gemini-1.5-flash-lite → gpt-4o-mini → claude-3-haiku
-  quality : gemini-1.5-pro   → gemini-2.0-flash → gpt-4o               → claude-3-5-sonnet
-  lite    : gemini-1.5-flash-lite → gemini-2.0-flash → gpt-4o-mini     → claude-3-haiku
+  fast    : gemini-2.5-flash → gemini-2.5-flash-lite → gpt-4o-mini → claude-3-haiku
+  quality : gemini-2.5-pro   → gemini-2.5-flash      → gpt-4o      → claude-3-5-sonnet
+  lite    : gemini-2.5-flash-lite → gemini-2.5-flash  → gpt-4o-mini → claude-3-haiku
 
 Providers are skipped silently if their API key is not configured.
 All callers use the same generate() signature — no caller changes needed.
@@ -25,28 +25,27 @@ LLM_TIMEOUT = 30  # seconds per model attempt
 # ---------------------------------------------------------------------------
 _CHAINS: dict[str, list[tuple[str, str]]] = {
     "fast": [
-        ("gemini",    "gemini-2.0-flash"),
-        ("gemini",    "gemini-1.5-flash"),
-        ("gemini",    "gemini-1.5-flash-lite"),
+        ("gemini",    "gemini-2.5-flash"),
+        ("gemini",    "gemini-2.5-flash-lite"),
         ("openai",    "gpt-4o-mini"),
         ("anthropic", "claude-3-haiku-20240307"),
     ],
     "quality": [
-        ("gemini",    "gemini-1.5-pro"),
-        ("gemini",    "gemini-2.0-flash"),
+        ("gemini",    "gemini-2.5-pro"),
+        ("gemini",    "gemini-2.5-flash"),
         ("openai",    "gpt-4o"),
         ("anthropic", "claude-3-5-sonnet-20241022"),
     ],
     "lite": [
-        ("gemini",    "gemini-1.5-flash-lite"),
-        ("gemini",    "gemini-2.0-flash"),
+        ("gemini",    "gemini-2.5-flash-lite"),
+        ("gemini",    "gemini-2.5-flash"),
         ("openai",    "gpt-4o-mini"),
         ("anthropic", "claude-3-haiku-20240307"),
     ],
 }
 
 # Errors that mean "this model is unavailable, try the next one"
-_RETRYABLE_FRAGMENTS = ("503", "404", "overloaded", "rate_limit", "quota", "capacity")
+_RETRYABLE_FRAGMENTS = ("503", "404", "403", "permission_denied", "overloaded", "rate_limit", "quota", "capacity")
 
 
 def _is_retryable(exc: Exception) -> bool:
