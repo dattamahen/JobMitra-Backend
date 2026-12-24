@@ -11,7 +11,7 @@ from datetime import datetime
 import uuid
 from db import db
 from job_application_schemas import JobApplication, ApplicantProfile, ProfileMatchAnalysis, ApplicationStatus, JobApplicationsResponse
-from auth_db import get_user_by_id
+
 
 class JobApplicationDatabase:
     """Database operations for job applications"""
@@ -109,13 +109,23 @@ class JobApplicationDatabase:
                 raise ValueError("Job not found or access denied")
             
             applications_received = job.get("applications_received", [])
-            
+
+            # Batch-fetch all users in one query instead of N round-trips
+            user_ids = [app.get("user_id") for app in applications_received if app.get("user_id")]
+            users_map: Dict[str, Any] = {}
+            if user_ids:
+                async for u in db.database[self.users_collection].find(
+                    {"user_id": {"$in": user_ids}},
+                    {"password_hash": 0}
+                ):
+                    users_map[u["user_id"]] = u
+
             applications = []
             for app in applications_received:
-                user = await get_user_by_id(app.get("user_id", ""))
+                user = users_map.get(app.get("user_id", ""))
                 if not user:
                     continue
-                
+
                 applicant = ApplicantProfile(
                     user_id=user["user_id"],
                     full_name=app.get("user_name", f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()),

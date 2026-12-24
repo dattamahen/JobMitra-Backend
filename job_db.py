@@ -10,11 +10,12 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
-import os
+import asyncio
 import secrets
 import string
 
 from db import db
+from config import settings
 from job_schemas import JobListing, JobPostRequest, JobSearchFilters, HRJobDashboard
 from auth_db import get_user_by_id
 
@@ -50,7 +51,7 @@ class JobDatabase:
                 "benefits": job_data.benefits or [],
                 "company_info": job_data.company_info.dict(),
                 "hr_contact": job_data.hr_contact.dict(),
-                "application_deadline": job_data.application_deadline or (datetime.utcnow() + timedelta(days=int(os.getenv("DEFAULT_JOB_EXPIRY_DAYS", "30")))).isoformat(),
+                "application_deadline": job_data.application_deadline or (datetime.utcnow() + timedelta(days=settings.DEFAULT_JOB_EXPIRY_DAYS)).isoformat(),
                 "external_apply_url": job_data.external_apply_url,
                 "application_instructions": job_data.application_instructions,
                 "tags": job_data.tags or [],
@@ -403,7 +404,6 @@ class JobDatabase:
     async def get_active_job_count(self) -> int:
         """Get count of active jobs — HR jobs + internal job postings."""
         try:
-            import asyncio
             hr_jobs, internal_jobs = await asyncio.gather(
                 db.database[self.jobs_collection].count_documents({"is_active": True}),
                 db.database["internal_jobs"].count_documents({"is_active": True, "status": "active"})
@@ -429,11 +429,13 @@ class JobDatabase:
             return self._filter_cache
 
         try:
-            locations = await db.database[self.jobs_collection].distinct("location.city", {"is_active": True})
-            experience_levels = await db.database[self.jobs_collection].distinct("experience_level", {"is_active": True})
-            employment_types = await db.database[self.jobs_collection].distinct("employment_type", {"is_active": True})
-            job_types = await db.database[self.jobs_collection].distinct("job_type", {"is_active": True})
-            companies = await db.database[self.jobs_collection].distinct("company", {"is_active": True})
+            locations, experience_levels, employment_types, job_types, companies = await asyncio.gather(
+                db.database[self.jobs_collection].distinct("location.city", {"is_active": True}),
+                db.database[self.jobs_collection].distinct("experience_level", {"is_active": True}),
+                db.database[self.jobs_collection].distinct("employment_type", {"is_active": True}),
+                db.database[self.jobs_collection].distinct("job_type", {"is_active": True}),
+                db.database[self.jobs_collection].distinct("company", {"is_active": True}),
+            )
 
             salary_ranges = [
                 {"label": "₹0-5 LPA", "min": 0, "max": 500000},

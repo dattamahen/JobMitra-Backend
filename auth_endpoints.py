@@ -27,6 +27,7 @@ from db import db
 from auth_utils import create_access_token, verify_token, SECRET_KEY
 from activity_tracker import log_user_activity
 from google_auth import GoogleAuthService
+from response_helpers import build_user_response, _iso
 
 _google_auth = GoogleAuthService()
 
@@ -51,15 +52,6 @@ async def _notify_reg_failure(request, reason: str) -> None:
         await asyncio.to_thread(email_service.send_auth_failure_email, email, name, "registration", reason)
     except Exception as ex:
         logger.warning("Could not send failure notification: %s", ex)
-
-def _iso(dt) -> str:
-    """Return UTC ISO string with Z suffix so browsers parse it as UTC."""
-    if dt is None:
-        return datetime.utcnow().isoformat() + "Z"
-    if hasattr(dt, 'isoformat'):
-        s = dt.isoformat()
-        return s if s.endswith('Z') else s + "Z"
-    return str(dt)
 
 # Create router
 auth_router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -174,28 +166,7 @@ async def register_user(request: RegisterRequest):
                 if isinstance(r, Exception):
                     logger.error("register email task %d failed: %s", i, r)
         
-        # Create response
-        return UserResponse(
-            user_id=user["user_id"],
-            email=user["email"],
-            first_name=user["first_name"],
-            last_name=user["last_name"],
-            skills=user.get("skills", []),
-            user_type=user.get("user_type", "candidate"),
-            user_status=user.get("user_status", "active"),
-            user_plan=user.get("user_plan", "free"),
-            profile_created_on=user["profile_created_on"],
-            last_active=user["last_active"],
-            match_analysis_count=user.get("match_analysis_count", 0),
-            match_tailored_count=user.get("match_tailored_count", 0),
-            mock_interview_count=user.get("mock_interview_count", 0),
-            profile_completion_count=user.get("profile_completion_count", 0),
-            profile_visits=user.get("profile_visits", 0),
-            full_name=f"{user['first_name']} {user['last_name']}",
-            is_active=user.get("is_active", True),
-            is_verified=user.get("is_verified", False),
-            created_at=_iso(user["profile_created_on"])
-        )
+        return build_user_response(user)
         
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -226,38 +197,7 @@ async def login_user(request: LoginRequest):
         return LoginResponse(
             access_token=token,
             token_type="bearer",
-            user=UserResponse(
-                user_id=user["user_id"],
-                email=user["email"],
-                first_name=user["first_name"],
-                last_name=user["last_name"],
-                date_of_birth=user.get("date_of_birth"),
-                phone=user.get("phone"),
-                overall_experience_years=user.get("overall_experience_years"),
-                highest_qualification=user.get("highest_qualification"),
-                skills=user.get("skills", []),
-                user_type=user.get("user_type", "candidate"),
-                user_status=user.get("user_status", "active"),
-                user_plan=user.get("user_plan", "free"),
-                feature_usage_count=user.get("feature_usage_count", 5),
-                job_preferences=user.get("job_preferences", []),
-                employment_type=user.get("employment_type", []),
-                profile_created_on=user["profile_created_on"],
-                last_active=user["last_active"],
-                match_analysis_count=user.get("match_analysis_count", 0),
-                match_tailored_count=user.get("match_tailored_count", 0),
-                mock_interview_count=user.get("mock_interview_count", 0),
-                profile_completion_count=user.get("profile_completion_count", 0),
-                profile_visits=user.get("profile_visits", 0),
-                # Legacy compatibility
-                username=user.get("username"),
-                full_name=f"{user['first_name']} {user['last_name']}",
-                company_name=user.get("company_name"),
-                is_active=user.get("is_active", True),
-                is_verified=user.get("is_verified", False),
-                profile_completion=user.get("profile_completion_count", 0),
-                created_at=_iso(user["profile_created_on"])
-            )
+            user=build_user_response(user)
         )
         
     except Exception as e:
@@ -488,40 +428,7 @@ async def update_profile(
         # Get updated user
         updated_user = await get_user_by_id(current_user["user_id"])
         
-        return UserResponse(
-            user_id=updated_user["user_id"],
-            email=updated_user["email"],
-            first_name=updated_user["first_name"],
-            last_name=updated_user["last_name"],
-            date_of_birth=updated_user.get("date_of_birth"),
-            phone=updated_user.get("phone"),
-            overall_experience_years=updated_user.get("overall_experience_years"),
-            highest_qualification=updated_user.get("highest_qualification"),
-            skills=updated_user.get("skills", []),
-            certifications=updated_user.get("certifications", []),
-            user_type=updated_user.get("user_type", "candidate"),
-            user_status=updated_user.get("user_status", "active"),
-            user_plan=updated_user.get("user_plan", "free"),
-            job_preferences=updated_user.get("job_preferences", []),
-            employment_type=updated_user.get("employment_type", []),
-            profile_created_on=updated_user["profile_created_on"],
-            last_active=updated_user["last_active"],
-            match_analysis_count=updated_user.get("match_analysis_count", 0),
-            match_tailored_count=updated_user.get("match_tailored_count", 0),
-            mock_interview_count=updated_user.get("mock_interview_count", 0),
-            profile_completion_count=updated_user.get("profile_completion_count", 0),
-            profile_visits=updated_user.get("profile_visits", 0),
-            # Legacy compatibility
-            username=updated_user.get("username"),
-            full_name=f"{updated_user['first_name']} {updated_user['last_name']}",
-            company_name=updated_user.get("company_name"),
-            city=updated_user.get("city"),
-            state=updated_user.get("state"),
-            is_active=updated_user.get("is_active", True),
-            is_verified=updated_user.get("is_verified", False),
-            profile_completion=updated_user.get("profile_completion_count", 0),
-            created_at=_iso(updated_user["profile_created_on"])
-        )
+        return build_user_response(updated_user)
         
     except Exception as e:
         logger.error("Error in profile update: %s", e)
@@ -690,10 +597,7 @@ async def verify_email_endpoint(token: str = None, code: str = None):
     if not lookup_value:
         raise HTTPException(status_code=400, detail="Token or code is required")
 
-    # Find user by token (full token match or first 6 chars uppercase match)
-    user = await db.database["users"].find_one({"verification_token": {"$exists": True}})
-    
-    # Try full token match
+    # Try full token match first
     user = await db.database["users"].find_one({"verification_token": lookup_value})
     
     # Try 6-char code match
@@ -793,6 +697,27 @@ async def forgot_password(request: ForgotPasswordRequest):
 
     return {"message": "If email exists, reset link will be sent"}
 
+@auth_router.post("/profile/add-skill")
+async def add_skill_to_profile(
+    request: dict,
+    current_user: dict = Depends(get_current_user),
+):
+    """Append a single skill to the user's skills list if not already present."""
+    skill = (request.get("skill") or "").strip()
+    if not skill:
+        raise HTTPException(status_code=400, detail="skill is required")
+    user_id = current_user["user_id"]
+    existing = [s.lower() for s in current_user.get("skills", [])]
+    if skill.lower() in existing:
+        return {"message": "Skill already in profile", "success": True}
+    await db.database["users"].update_one(
+        {"user_id": user_id},
+        {"$addToSet": {"skills": skill}}
+    )
+    await log_user_activity(user_id, "profile_update", f"Added skill: {skill}")
+    return {"message": f"Skill '{skill}' added to profile", "success": True}
+
+
 @auth_router.post("/reset-password")
 async def reset_password(request: ResetPasswordRequest):
     """Reset password with token"""
@@ -872,27 +797,7 @@ async def google_signin(request: GoogleSignInRequest):
         return {
             "access_token": jwt_token,
             "token_type": "bearer",
-            "user": UserResponse(
-                user_id=user['user_id'],
-                email=user['email'],
-                first_name=user['first_name'],
-                last_name=user['last_name'],
-                user_type=user.get('user_type', 'candidate'),
-                user_status=user.get('user_status', 'active'),
-                user_plan=user.get('user_plan', 'free'),
-                feature_usage_count=user.get('feature_usage_count', 5),
-                profile_created_on=user['profile_created_on'],
-                last_active=user['last_active'],
-                match_analysis_count=user.get('match_analysis_count', 0),
-                match_tailored_count=user.get('match_tailored_count', 0),
-                mock_interview_count=user.get('mock_interview_count', 0),
-                profile_completion_count=user.get('profile_completion_count', 0),
-                profile_visits=user.get('profile_visits', 0),
-                full_name=f"{user['first_name']} {user['last_name']}",
-                is_active=user.get('is_active', True),
-                created_at=_iso(user['profile_created_on']),
-                updated_at=_iso(user.get('last_active') or user['profile_created_on'])
-            )
+            "user": build_user_response(user)
         }
 
     except HTTPException as http_exc:

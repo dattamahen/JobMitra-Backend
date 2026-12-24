@@ -36,6 +36,8 @@ class TailorByJdResponse(BaseModel):
     tailored_work_experience: list[dict]
     match_percentage: int
     message: str
+    required_skills: list[str]
+    missing_skills: list[str]
 
 
 def _exp_level_label(years_at_entry: float) -> str:
@@ -62,6 +64,26 @@ def _estimate_years_at_entry(company_index: int, work_experience: list) -> float
         except Exception:
             years += 1.5
     return years
+
+
+def _ensure_bullet_count(responsibilities: list, role: str, skills: list) -> list:
+    """Ensure exactly 4-5 bullets. Pad with generic bullets if LLM returned fewer."""
+    bullets = [b for b in responsibilities if isinstance(b, str) and b.strip()]
+    fallbacks = [
+        f"Delivered {role} responsibilities aligned with team objectives",
+        f"Applied {', '.join(skills[:3])} to solve technical challenges",
+        "Collaborated with cross-functional teams to meet project deadlines",
+        "Contributed to code quality through reviews and documentation",
+        "Supported continuous improvement initiatives across the team",
+    ]
+    while len(bullets) < 4:
+        for fb in fallbacks:
+            if fb not in bullets:
+                bullets.append(fb)
+                break
+            bullets.append(f"Contributed to {role} deliverables and team goals")
+            break
+    return bullets[:5]
 
 
 async def _tailor_work_experience_to_jd(
@@ -132,7 +154,13 @@ Rules:
             content = ai_response.get("content", "").strip()
             content = re.sub(r"^```(?:json)?\s*", "", content)
             content = re.sub(r"\s*```$", "", content).strip()
-            tailored.append(json.loads(content))
+            parsed = json.loads(content)
+            parsed["responsibilities"] = _ensure_bullet_count(
+                parsed.get("responsibilities", []),
+                exp.get("role", exp.get("position", "")),
+                skills,
+            )
+            tailored.append(parsed)
         except Exception as e:
             logger.warning("JD R&R tailoring failed for %s: %s", exp.get("company"), e)
             tailored.append({
@@ -140,12 +168,16 @@ Rules:
                 "role": exp.get("role", exp.get("position", "")),
                 "start_date": exp.get("start_date", ""),
                 "end_date": exp.get("end_date", "Present"),
-                "responsibilities": [
-                    f"Delivered {exp.get('role', 'key')} responsibilities aligned with team objectives",
-                    f"Applied {', '.join(skills[:3])} to solve technical challenges",
-                    "Collaborated with cross-functional teams to meet project deadlines",
-                    "Contributed to code quality through reviews and documentation",
-                ],
+                "responsibilities": _ensure_bullet_count(
+                    [
+                        f"Delivered {exp.get('role', 'key')} responsibilities aligned with team objectives",
+                        f"Applied {', '.join(skills[:3])} to solve technical challenges",
+                        "Collaborated with cross-functional teams to meet project deadlines",
+                        "Contributed to code quality through reviews and documentation",
+                    ],
+                    exp.get("role", exp.get("position", "")),
+                    skills,
+                ),
             })
 
     return tailored
@@ -210,6 +242,7 @@ Return ONLY a JSON object:
 {{
   "tailored_summary": "<rewritten professional summary, 3-4 sentences, ATS-optimized>",
   "tailored_skills": [<skills list, most relevant first, max 15>],
+  "required_skills": [<list of skills explicitly required by the JD, max 15>],
   "match_percentage": <integer 0-100>
 }}
 
@@ -236,10 +269,23 @@ No markdown, no extra text."""
 
     match_pct = int(summary_result.get("match_percentage", 0))
 
+    # Extract required skills from JD via LLM result; derive missing skills
+    required_skills: list[str] = summary_result.get("required_skills", [])
+    if not required_skills:
+        # Fallback: use tailored_skills as proxy for required skills
+        required_skills = summary_result.get("tailored_skills", skills)[:15]
+    user_skills_lower = {s.lower().strip() for s in skills}
+    missing_skills = [
+        s for s in required_skills
+        if s.lower().strip() not in user_skills_lower
+    ]
+
     return TailorByJdResponse(
         tailored_summary=summary_result.get("tailored_summary", summary),
         tailored_skills=summary_result.get("tailored_skills", skills)[:15],
         tailored_work_experience=tailored_work_exp,
         match_percentage=match_pct,
         message=f"Resume tailored successfully! Estimated match: {match_pct}%",
+        required_skills=required_skills,
+        missing_skills=missing_skills,
     )

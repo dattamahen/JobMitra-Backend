@@ -3,59 +3,21 @@ Public job application endpoints
 """
 
 from fastapi import APIRouter, HTTPException, Depends, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional
 from pydantic import BaseModel
 
 from job_application_db import JobApplicationDatabase
+from auth_endpoints import get_current_user
 
 # Initialize job application database
 job_application_db = JobApplicationDatabase()
-from auth_utils import verify_token
-from auth_db import get_user_by_id
 
 # Create router
 application_router = APIRouter(prefix="/applications", tags=["Job Applications"])
-security = HTTPBearer()
 
 class JobApplicationRequest(BaseModel):
     job_id: str
     cover_letter: Optional[str] = None
-
-# Dependency to get current authenticated user
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Get current authenticated user"""
-    try:
-        token = credentials.credentials
-        payload = verify_token(token)
-        
-        if payload is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token"
-            )
-        
-        user_id = payload.get("user_id")
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token payload"
-            )
-        
-        user = await get_user_by_id(user_id)
-        if user is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found"
-            )
-        
-        return user
-        
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication failed"
-        )
 
 @application_router.post("/apply")
 async def apply_for_job(

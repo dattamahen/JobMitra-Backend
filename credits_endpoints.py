@@ -262,42 +262,20 @@ async def confirm_payment(req: PaymentConfirmRequest):
 async def deduct_credit(req: DeductCreditRequest):
     """Deduct a credit before allowing a paid feature."""
     try:
-        credits = await _get_credits(req.user_id)
-        users = db.database["users"]
-
-        if req.credit_type == "cv_download":
-            if credits.get("cv_downloads_remaining", 0) <= 0:
-                raise HTTPException(
-                    status_code=403,
-                    detail="No CV download credits remaining. Please purchase more.",
-                )
-            await users.update_one(
-                {"user_id": req.user_id},
-                {
-                    "$inc": {"credits.cv_downloads_remaining": -1},
-                    "$set": {"updated_at": datetime.utcnow()},
-                },
-            )
-            await log_user_activity(req.user_id, "cv_download", "Downloaded resume as PDF")
-
-        elif req.credit_type == "mock_interview":
-            if credits.get("mock_interviews_remaining", 0) <= 0:
-                raise HTTPException(
-                    status_code=403,
-                    detail="No mock interview credits remaining. Please purchase more.",
-                )
-            await users.update_one(
-                {"user_id": req.user_id},
-                {
-                    "$inc": {"credits.mock_interviews_remaining": -1},
-                    "$set": {"updated_at": datetime.utcnow()},
-                },
-            )
-        else:
+        if req.credit_type not in ("cv_download", "mock_interview"):
             raise HTTPException(
                 status_code=400,
                 detail="Invalid credit_type. Use 'cv_download' or 'mock_interview'.",
             )
+
+        # Ensure credits are initialised
+        await _get_credits(req.user_id)
+
+        # Atomic deduct — no race condition
+        await _check_and_deduct(req.user_id, req.credit_type)
+
+        if req.credit_type == "cv_download":
+            await log_user_activity(req.user_id, "cv_download", "Downloaded resume as PDF")
 
         updated = await _get_credits(req.user_id)
         return {

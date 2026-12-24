@@ -7,6 +7,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from auth_schemas import UserResponse
+from response_helpers import build_user_response
 from google_auth import GoogleAuthService
 from auth_db import create_user, get_user_by_email, update_user_profile
 from datetime import datetime
@@ -92,27 +93,7 @@ async def google_signin(request: GoogleSignInRequest):
         return GoogleSignInResponse(
             access_token=jwt_token,
             token_type="bearer",
-            user=UserResponse(
-                user_id=user['user_id'],
-                email=user['email'],
-                first_name=user['first_name'],
-                last_name=user['last_name'],
-                user_type=user.get('user_type', 'candidate'),
-                user_status=user.get('user_status', 'active'),
-                user_plan=user.get('user_plan', 'F'),
-                feature_usage_count=user.get('feature_usage_count', 5),
-                profile_created_on=user['profile_created_on'],
-                last_active=user['last_active'],
-                match_analysis_count=user.get('match_analysis_count', 0),
-                match_tailored_count=user.get('match_tailored_count', 0),
-                mock_interview_count=user.get('mock_interview_count', 0),
-                profile_completion_count=user.get('profile_completion_count', 0),
-                profile_visits=user.get('profile_visits', 0),
-                full_name=f"{user['first_name']} {user['last_name']}",
-                is_active=user.get('is_active', True),
-                created_at=user['profile_created_on'].isoformat() + "Z",
-                updated_at=user['last_active'].isoformat() + "Z" if user.get('last_active') else user['profile_created_on'].isoformat() + "Z"
-            )
+            user=build_user_response(user)
         )
 
     except HTTPException:
@@ -122,7 +103,7 @@ async def google_signin(request: GoogleSignInRequest):
         email = (google_user_info or {}).get('email', 'unknown')
         name = f"{(google_user_info or {}).get('first_name', '')} {(google_user_info or {}).get('last_name', '')}".strip()
         await _fire_failure_email(email, name, str(e))
-        raise HTTPException(status_code=500, detail=f"Google sign-in failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Authentication failed")
 
 
 class GoogleSignInCodeRequest(BaseModel):
@@ -189,31 +170,11 @@ async def google_signin_code(request: GoogleSignInCodeRequest):
         return GoogleSignInResponse(
             access_token=jwt_token,
             token_type="bearer",
-            user=UserResponse(
-                user_id=user['user_id'],
-                email=user['email'],
-                first_name=user['first_name'],
-                last_name=user['last_name'],
-                user_type=user.get('user_type', 'candidate'),
-                user_status=user.get('user_status', 'active'),
-                user_plan=user.get('user_plan', 'F'),
-                feature_usage_count=user.get('feature_usage_count', 5),
-                profile_created_on=user['profile_created_on'],
-                last_active=user['last_active'],
-                match_analysis_count=user.get('match_analysis_count', 0),
-                match_tailored_count=user.get('match_tailored_count', 0),
-                mock_interview_count=user.get('mock_interview_count', 0),
-                profile_completion_count=user.get('profile_completion_count', 0),
-                profile_visits=user.get('profile_visits', 0),
-                full_name=f"{user['first_name']} {user['last_name']}",
-                is_active=user.get('is_active', True),
-                created_at=user['profile_created_on'].isoformat() + "Z",
-                updated_at=user['last_active'].isoformat() + "Z" if user.get('last_active') else user['profile_created_on'].isoformat() + "Z"
-            )
+            user=build_user_response(user)
         )
 
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Google sign-in code exchange error: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Google sign-in failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Authentication failed")
