@@ -173,10 +173,10 @@ async def perform_match_analysis(
         message = f"Analysis complete: {match_percentage}% match ({match_level}). {recommendations[0] if recommendations else ''}"
         
         # Log the analysis for debugging
-        logger.info(f"Match analysis for user {user_id}, job {job_id}: {match_percentage}% ({match_level})")
-        logger.debug(f"User skills: {user_skills}")
-        logger.debug(f"Job skills required: {job_skills_required}")
-        logger.debug(f"Job skills preferred: {job_skills_preferred}")
+        logger.info("Match analysis for user %s, job %s: %d%% (%s)", user_id, job_id, match_percentage, match_level)
+        logger.debug("User skills: %s", user_skills)
+        logger.debug("Job skills required: %s", job_skills_required)
+        logger.debug("Job skills preferred: %s", job_skills_preferred)
         
         if app_record:
             # Update existing application record with detailed analysis
@@ -223,10 +223,10 @@ async def perform_match_analysis(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error in match analysis: {e}", exc_info=True)
+        logger.error("Error in match analysis: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to perform match analysis: {str(e)}"
+            detail="Failed to perform match analysis"
         )
 
 @match_router.post("/tailor-resume", response_model=TailorResumeResponse)
@@ -313,7 +313,7 @@ No markdown, no extra text."""
             improvement = min(25, max(15, 100 - base_match))
             match_percentage = min(99, base_match + improvement)
 
-        logger.info(f"Resume tailoring for user {user_id}, job {job_id}: {base_match}% -> {match_percentage}%")
+        logger.info("Resume tailoring for user %s, job %s: %d%% -> %d%%", user_id, job_id, base_match, match_percentage)
         
         if app_record:
             # Update existing application record with tailoring improvements
@@ -355,8 +355,8 @@ No markdown, no extra text."""
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error in resume tailoring: {e}", exc_info=True)
+        logger.error("Error in resume tailoring: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to tailor resume: {str(e)}"
+            detail="Failed to tailor resume"
         )

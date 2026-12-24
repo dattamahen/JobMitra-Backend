@@ -3,16 +3,21 @@ Interview Prompts Endpoints
 Uses file-based prompt_manager with strict JSON output enforcement.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import List, Optional
 from multi_llm_service import MultiLLMService
 from prompt_manager import prompt_manager
 from api_contracts import InterviewQuestionResponse
+from auth_endpoints import get_current_user
+from credits_endpoints import _check_and_deduct
+from db import db
+from activity_tracker import log_user_activity
 import logging
 import json
 import re
 import uuid
+from datetime import datetime
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -178,10 +183,86 @@ async def get_interview_prompt(user_profile: UserProfileRequest):
 			}
 
 	except Exception as e:
-		logger.error(f"Error: {str(e)}")
-		import traceback
-		traceback.print_exc()
-		raise HTTPException(status_code=500, detail=f"Failed to get interview prompt: {str(e)}")
+		logger.error("Error in get_interview_prompt: %s", e)
+		raise HTTPException(status_code=500, detail="Failed to get interview prompt")
+
+
+class StartFromJdRequest(BaseModel):
+	job_id: str
+	job_source: str  # "jobs" | "internal_jobs"
+	job_title: str
+	company: Optional[str] = None
+	job_description: Optional[str] = None
+	job_skills_required: Optional[List[str]] = None
+	interview_type: Optional[str] = "technical"
+
+
+@router.post("/mock-interview/start-from-jd")
+async def start_interview_from_jd(
+	req: StartFromJdRequest,
+	current_user: dict = Depends(get_current_user),
+):
+	"""Start a JD-aware mock interview session. Credit-gated. Saves session with jd_based=True."""
+	user_id = current_user["user_id"]
+	try:
+		await _check_and_deduct(user_id, "mock_interview")
+	except HTTPException:
+		raise
+
+	try:
+		variant = prompt_manager.get_random("interview_questions", user_id=user_id)
+		user_details = {
+			"role": current_user.get("current_job_title") or req.job_title,
+			"experience_years": int(current_user.get("experience_years") or 0),
+			"skills": current_user.get("skills") or [],
+			"job_title": req.job_title,
+			"job_description": req.job_description,
+			"job_skills_required": req.job_skills_required,
+		}
+		final_prompt = _build_question_prompt(
+			variant.get("system_prompt", ""),
+			user_details,
+			req.interview_type,
+		)
+		ai_response = await llm_service.generate(final_prompt, "gemini")
+		questions = _parse_questions(ai_response.get("content", ""))
+
+		session_id = str(uuid.uuid4())
+		session = {
+			"session_id": session_id,
+			"user_id": user_id,
+			"jd_based": True,
+			"job_id": req.job_id,
+			"job_source": req.job_source,
+			"job_title": req.job_title,
+			"company": req.company or "",
+			"interview_type": req.interview_type,
+			"questions": questions,
+			"status": "in_progress",
+			"created_at": datetime.utcnow(),
+		}
+		await db.database["mock_interview_sessions"].insert_one(session)
+
+		await log_user_activity(
+			user_id, "mock_interview",
+			f"Started JD-based mock interview for {req.job_title}",
+			{"session_id": session_id, "job_id": req.job_id, "job_source": req.job_source},
+		)
+
+		return {
+			"session_id": session_id,
+			"questions": questions,
+			"question_count": len(questions),
+			"jd_based": True,
+			"job_title": req.job_title,
+			"provider": ai_response["provider"],
+			"model": ai_response["model"],
+		}
+	except HTTPException:
+		raise
+	except Exception as e:
+		logger.error("Error in start_interview_from_jd: %s", e)
+		raise HTTPException(status_code=500, detail="Failed to start JD-based interview")
 
 
 @router.get("/interview-prompts")

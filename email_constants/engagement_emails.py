@@ -61,7 +61,6 @@ class ProjectContestNudgeEmail:
       <li>Progress through four evaluation levels: Spark, Blueprint, Proof, and Interrogation</li>
       <li>Top teams are eligible for a ₹25,000 prize</li>
     </ul>
-    <p>There is no entry fee. You can submit an existing project or start a new one.</p>
     <div class="btn-wrap">
       <a href="{frontend_url}/dashboard/project-contest" class="btn">View contest details</a>
     </div>

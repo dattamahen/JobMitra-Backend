@@ -984,26 +984,51 @@ async def get_job_listings(
                 applied_jobs_map[app.get("job_id")] = app
             elif isinstance(app, str):
                 user_applied_jobs.append(app)
-        
-        # Get jobs with a reasonable limit to prevent memory issues
-        # Score in batches � fetch max 200 jobs for scoring (covers most use cases)
-        MAX_JOBS_FOR_SCORING = 200
+
+        has_explicit_filters = bool(keywords or location or experience_level or employment_type or job_type)
+        user_skills_lower = [s.lower().strip() for s in user_skills if s and s.strip()]
         collection = db.database["jobs"]
-        cursor = collection.find(query).sort("posted_date", -1).limit(MAX_JOBS_FOR_SCORING)
-        
+
+        # Push skill scoring into MongoDB when skills are available and no explicit filters.
+        # $setIntersection counts exact lowercase matches; Python handles fuzzy bonus scoring
+        # on the already-small result set returned by Mongo.
+        if user_skills_lower and not has_explicit_filters:
+            pipeline = [
+                {"$match": query},
+                {"$addFields": {
+                    "_skills_all": {
+                        "$map": {
+                            "input": {"$concatArrays": [
+                                {"$ifNull": ["$skills_required", []]},
+                                {"$ifNull": ["$skills_preferred", []]},
+                                {"$ifNull": ["$skills", []]}
+                            ]},
+                            "as": "s",
+                            "in": {"$toLower": "$$s"}
+                        }
+                    }
+                }},
+                {"$addFields": {
+                    "_matched_count": {"$size": {"$setIntersection": ["$_skills_all", user_skills_lower]}}
+                }},
+                {"$match": {"_matched_count": {"$gt": 0}}},
+                {"$sort": {"_matched_count": -1, "posted_date": -1}},
+                {"$project": {"_skills_all": 0}}
+            ]
+            raw_jobs = await collection.aggregate(pipeline).to_list(length=None)
+        else:
+            raw_jobs = await collection.find(query).sort("posted_date", -1).to_list(length=None)
+
+        # Python pass: apply fuzzy bonus scoring + annotate application state
         all_jobs = []
-        async for job in cursor:
+        for job in raw_jobs:
             job["_id"] = str(job["_id"])
-            
-            # Calculate intelligent matching score
             match_score = calculate_job_match_score(job, user_skills, user_certifications, user_experience_keywords)
             job["match_score"] = match_score
-            
-            # Check if user already applied and add application state
+            job.pop("_matched_count", None)
+
             job_id = job.get("job_id")
             job["already_applied"] = job_id in user_applied_jobs
-            
-            # Add application state if user has applied
             if job_id in user_applied_jobs:
                 app_record = applied_jobs_map.get(job_id)
                 if app_record:
@@ -1011,26 +1036,19 @@ async def get_job_listings(
                     job["tailor_resume_done"] = app_record.get("tailor_resume_done", False)
                     if app_record.get("match_analysis_done") or app_record.get("tailor_resume_done"):
                         job["match_percentage"] = app_record.get("match_percentage", 0)
-            
-            all_jobs.append(job)
-        
-        # Only apply skill-match filtering when no explicit search filters are active.
-        # When the user searches by keyword/location/etc., show all matching jobs regardless of skill score.
-        has_explicit_filters = bool(keywords or location or experience_level or employment_type or job_type)
-        if not has_explicit_filters:
-            all_jobs = [job for job in all_jobs if job["match_score"] > 0.0 or job.get("already_applied")]
 
-        # Sort by match score (highest first), then by posted_date (newest first) for ties
+            if has_explicit_filters or match_score > 0.0 or job.get("already_applied"):
+                all_jobs.append(job)
+
         all_jobs.sort(key=lambda x: (x["match_score"], x.get("posted_date", "")), reverse=True)
-        
+
         logger.info("Job search: %d jobs matched criteria", len(all_jobs))
-        
-        # Apply pagination to scored and filtered results
+
         total_count = len(all_jobs)
         start_idx = (page - 1) * per_page
         end_idx = start_idx + per_page
         paginated_jobs = all_jobs[start_idx:end_idx]
-        
+
         return {
             "jobs": paginated_jobs,
             "total_count": total_count,
@@ -1042,10 +1060,9 @@ async def get_job_listings(
             "matching_info": {
                 "user_skills_provided": len(user_skills),
                 "user_skills": user_skills,
-                "total_jobs_before_matching": await collection.count_documents(query),
                 "jobs_after_skill_matching": total_count,
-                "matching_criteria": "User skills vs Job requirements (20%+ threshold)",
-                "data_source": "Request Body" if user_skills else "User Profile"
+                "matching_criteria": "MongoDB $setIntersection + Python fuzzy bonus",
+                "data_source": "Request Body" if request.user_skills else "User Profile"
             },
             "filters": {
                 "locations": ["All Locations", "Bangalore", "Mumbai", "Hyderabad", "Remote"],
