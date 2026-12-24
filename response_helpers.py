@@ -7,6 +7,16 @@ from datetime import datetime
 from auth_schemas import UserResponse
 
 
+def _iso(dt) -> str:
+    """Return UTC ISO string with Z suffix."""
+    if dt is None:
+        return datetime.utcnow().isoformat() + "Z"
+    if hasattr(dt, 'isoformat'):
+        s = dt.isoformat()
+        return s if s.endswith('Z') else s + "Z"
+    return str(dt)
+
+
 def build_user_response(user: dict) -> UserResponse:
     """Build a UserResponse from a raw user dict. Single source of truth."""
     created_on = user.get("profile_created_on", datetime.utcnow())
@@ -42,6 +52,6 @@ def build_user_response(user: dict) -> UserResponse:
         is_active=user.get("is_active", True),
         is_verified=user.get("is_verified", False),
         profile_completion=user.get("profile_completion_count", 0),
-        created_at=created_on.isoformat() + "Z" if hasattr(created_on, 'isoformat') else str(created_on),
-        updated_at=user.get("updated_at", created_on.isoformat() + "Z" if hasattr(created_on, 'isoformat') else str(created_on))
+        created_at=_iso(created_on),
+        updated_at=user.get("updated_at") or _iso(created_on),
     )

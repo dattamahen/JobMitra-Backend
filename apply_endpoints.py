@@ -75,18 +75,19 @@ async def apply_for_job(
                     detail="Applying to internal jobs requires an active subscription (₹149/month)."
                 )
 
-        # Check if job exists and is still active
+        # Fetch job and user in parallel
+        import asyncio
         if request.source == "internal_jobs":
-            job = await db.database["internal_jobs"].find_one({"internal_job_id": job_id})
+            job_coro = db.database["internal_jobs"].find_one({"internal_job_id": job_id})
         else:
-            job = await job_db.get_job_by_id(job_id)
+            job_coro = db.database["jobs"].find_one({"job_id": job_id})
+        job, user = await asyncio.gather(job_coro, db.database["users"].find_one({"user_id": user_id}))
+
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         if job.get("status") in ("expired", "closed", "filled") or not job.get("is_active", True):
             raise HTTPException(status_code=410, detail="This job is no longer accepting applications")
 
-        # Get user and check for existing application
-        user = await db.database["users"].find_one({"user_id": user_id})
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
 
@@ -340,12 +341,14 @@ async def get_user_applied_jobs(
             return UserAppliedJobsResponse(applied_jobs=[], total_count=0)
 
         job_ids = [app.get("job_id") for app in applied_records]
+        # Build a lookup map to avoid O(N²) scan
+        records_map = {a["job_id"]: a for a in applied_records if a.get("job_id")}
         jobs_cursor = db.database["jobs"].find({"job_id": {"$in": job_ids}})
         applied_jobs = []
 
         async for job in jobs_cursor:
             job["_id"] = str(job["_id"])
-            app_record = next((a for a in applied_records if a.get("job_id") == job.get("job_id")), None)
+            app_record = records_map.get(job.get("job_id"))
             if app_record:
                 job.update({
                     "application_id": app_record.get("application_id"),

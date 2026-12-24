@@ -80,12 +80,12 @@ async def post_job(
     try:
         hr_user_id = current_user["user_id"]
         
-        logger.info(f"HR user {hr_user_id} attempting to post job: {job_data.title}")
+        logger.info("HR user %s attempting to post job: %s", hr_user_id, job_data.title)
         
         # Create job posting
         job_id = await job_db.create_job_posting(job_data, hr_user_id)
         
-        logger.info(f"Job posted successfully with ID: {job_id}")
+        logger.info("Job posted successfully with ID: %s", job_id)
         
         return JobPostResponse(
             message="Job posted successfully",
@@ -95,16 +95,16 @@ async def post_job(
         )
         
     except ValueError as e:
-        logger.error(f"Validation error while posting job: {str(e)}")
+        logger.error("Validation error while posting job: %s", e)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
     except Exception as e:
-        logger.error(f"Error posting job: {str(e)}", exc_info=True)
+        logger.error("Error posting job: %s", e, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to post job: {str(e)}"
+            detail="Failed to post job"
         )
 
 
@@ -130,9 +130,10 @@ async def get_my_jobs(
         )
         
     except Exception as e:
+        logger.error("Failed to retrieve jobs: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve jobs: {str(e)}"
+            detail="Failed to retrieve jobs"
         )
 
 
@@ -151,9 +152,10 @@ async def get_jobs_with_applications(
         }
         
     except Exception as e:
+        logger.error("Failed to retrieve jobs with applications: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve jobs with applications: {str(e)}"
+            detail="Failed to retrieve jobs with applications"
         )
 
 
@@ -184,9 +186,10 @@ async def get_job_details(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Failed to retrieve job: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve job: {str(e)}"
+            detail="Failed to retrieve job"
         )
 
 
@@ -222,9 +225,10 @@ async def update_job(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Failed to update job: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update job: {str(e)}"
+            detail="Failed to update job"
         )
 
 
@@ -249,9 +253,10 @@ async def delete_job(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Failed to delete job: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to delete job: {str(e)}"
+            detail="Failed to delete job"
         )
 
 
@@ -266,9 +271,10 @@ async def get_hr_dashboard(
         return dashboard
         
     except Exception as e:
+        logger.error("Failed to retrieve HR dashboard: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve dashboard: {str(e)}"
+            detail="Failed to retrieve dashboard"
         )
 
 
@@ -300,9 +306,10 @@ async def toggle_job_status(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Failed to toggle job status: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to toggle job status: {str(e)}"
+            detail="Failed to toggle job status"
         )
 
 
@@ -341,9 +348,10 @@ async def get_job_stats(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Failed to retrieve job stats: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve job stats: {str(e)}"
+            detail="Failed to retrieve job stats"
         )
 
 
@@ -355,67 +363,77 @@ async def get_all_applications(
     """Get all applications for HR user's jobs or specific job"""
     try:
         hr_user_id = current_user["user_id"]
-        
+
         # Get HR jobs — archived jobs are already gone from this collection
+        query = {"posted_by_hr_id": hr_user_id}
         if job_id:
-            jobs = await db.database["jobs"].find({"job_id": job_id, "posted_by_hr_id": hr_user_id}).to_list(None)
-        else:
-            jobs = await db.database["jobs"].find({"posted_by_hr_id": hr_user_id}).to_list(None)
-        
-        all_applications = []
-        
+            query["job_id"] = job_id
+        jobs = await db.database["jobs"].find(query).to_list(None)
+
+        # Collect all applicant user_ids across all jobs in one pass
+        app_entries = []  # list of (job, app_dict)
+        all_user_ids = []
         for job in jobs:
-            applications_received = job.get("applications_received", [])
-            job_id = job.get("job_id", "")
-            for app in applications_received:
-                # Get user data directly — no separate applications collection
-                user = await db.database["users"].find_one({"user_id": app["user_id"]})
-                if not user:
-                    continue
-                
-                # Check if tailored resume exists for this job
-                tailored_resumes = user.get("tailored_resumes", {})
-                resume_tailored = app.get("resume_tailored", False)
-                
-                if resume_tailored and job_id in tailored_resumes:
-                    resume_data = tailored_resumes[job_id]
-                    skills = resume_data.get("skills_organized", user.get("skills", []))
-                    professional_summary = resume_data.get("professional_summary", user.get("professional_summary", ""))
-                else:
-                    skills = user.get("skills", [])
-                    professional_summary = user.get("professional_summary", "")
-                
-                application_data = {
-                    "application_id": app.get("application_id", f"{app['user_id']}_{job_id}"),
-                    "job_id": job_id,
-                    "job_title": job["title"],
-                    "user_id": app["user_id"],
-                    "full_name": app.get("user_name", f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()),
-                    "experience_years": user.get("overall_experience_years", 0),
-                    "current_role": user.get("current_role", ""),
-                    "applied_date": app.get("applied_date", app.get("applied_at", "")),
-                    "status": app.get("status", "applied"),
-                    "resume_tailored": resume_tailored,
-                    "match_percentage": app.get("match_percentage", 0),
-                    "ats_score": app.get("match_percentage", 0),
-                    "email": app.get("user_email", user.get("email", "")),
-                    "phone": user.get("phone", ""),
-                    "skills": skills,
-                    "professional_summary": professional_summary,
-                    "highest_qualification": user.get("highest_qualification", "")
-                }
-                all_applications.append(application_data)
-        
-        return {
-            "applications": all_applications,
-            "total_count": len(all_applications)
-        }
-        
+            current_job_id = job.get("job_id", "")
+            for app in job.get("applications_received", []):
+                app_entries.append((job, current_job_id, app))
+                all_user_ids.append(app["user_id"])
+
+        if not app_entries:
+            return {"applications": [], "total_count": 0}
+
+        # Single batch query — replaces N individual find_one calls
+        users_cursor = db.database["users"].find(
+            {"user_id": {"$in": all_user_ids}},
+            {"user_id": 1, "first_name": 1, "last_name": 1, "email": 1, "phone": 1,
+             "overall_experience_years": 1, "current_role": 1, "skills": 1,
+             "professional_summary": 1, "highest_qualification": 1, "tailored_resumes": 1}
+        )
+        users_map = {u["user_id"]: u async for u in users_cursor}
+
+        all_applications = []
+        for job, current_job_id, app in app_entries:
+            user = users_map.get(app["user_id"])
+            if not user:
+                continue
+
+            resume_tailored = app.get("resume_tailored", False)
+            tailored_resumes = user.get("tailored_resumes", {})
+            if resume_tailored and current_job_id in tailored_resumes:
+                resume_data = tailored_resumes[current_job_id]
+                skills = resume_data.get("skills_organized", user.get("skills", []))
+                professional_summary = resume_data.get("professional_summary", user.get("professional_summary", ""))
+            else:
+                skills = user.get("skills", [])
+                professional_summary = user.get("professional_summary", "")
+
+            all_applications.append({
+                "application_id": app.get("application_id", f"{app['user_id']}_{current_job_id}"),
+                "job_id": current_job_id,
+                "job_title": job["title"],
+                "user_id": app["user_id"],
+                "full_name": app.get("user_name", f"{user.get('first_name', '')} {user.get('last_name', '')}".strip()),
+                "experience_years": user.get("overall_experience_years", 0),
+                "current_role": user.get("current_role", ""),
+                "applied_date": app.get("applied_date", app.get("applied_at", "")),
+                "status": app.get("status", "applied"),
+                "resume_tailored": resume_tailored,
+                "match_percentage": app.get("match_percentage", 0),
+                "ats_score": app.get("match_percentage", 0),
+                "email": app.get("user_email", user.get("email", "")),
+                "phone": user.get("phone", ""),
+                "skills": skills,
+                "professional_summary": professional_summary,
+                "highest_qualification": user.get("highest_qualification", "")
+            })
+
+        return {"applications": all_applications, "total_count": len(all_applications)}
+
     except Exception as e:
-        logger.error(f"Error in get_all_applications: {str(e)}")
+        logger.error("Error in get_all_applications: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve applications: {str(e)}"
+            detail="Failed to retrieve applications"
         )
 
 
@@ -436,9 +454,10 @@ async def get_job_applications(
             detail=str(e)
         )
     except Exception as e:
+        logger.error("Failed to retrieve job applications: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve applications: {str(e)}"
+            detail="Failed to retrieve applications"
         )
 
 
@@ -471,7 +490,8 @@ async def update_application_status(
             detail=str(e)
         )
     except Exception as e:
+        logger.error("Failed to update application status: %s", e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update application status: {str(e)}"
+            detail="Failed to update application status"
         )

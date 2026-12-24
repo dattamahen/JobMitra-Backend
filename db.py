@@ -37,13 +37,6 @@ class Database:
             "dashboards": {},
         }
         
-        if self.fallback_mode:
-            self._seed_fallback_data()
-
-    def _seed_fallback_data(self):
-        """Fallback mode — no seed data."""
-        pass
-        
     async def connect_to_mongo(self):
         """Establish connection to MongoDB with connection pooling."""
         if not MONGODB_AVAILABLE:

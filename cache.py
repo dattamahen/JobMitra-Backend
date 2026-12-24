@@ -26,7 +26,7 @@ class CacheManager:
             await self.redis_client.ping()
             logger.info("Redis connected successfully")
         except Exception as e:
-            logger.error(f"Redis connection failed: {e}")
+            logger.error("Redis connection failed: %s", e)
             self.redis_client = None
     
     async def get(self, key: str) -> Optional[Any]:
@@ -37,7 +37,7 @@ class CacheManager:
             value = await self.redis_client.get(key)
             return json.loads(value) if value else None
         except Exception as e:
-            logger.error(f"Cache get error: {e}")
+            logger.error("Cache get error: %s", e)
             return None
     
     async def set(self, key: str, value: Any, ttl: int = settings.CACHE_TTL):
@@ -48,7 +48,7 @@ class CacheManager:
             await self.redis_client.setex(key, ttl, json.dumps(value, default=str))
             return True
         except Exception as e:
-            logger.error(f"Cache set error: {e}")
+            logger.error("Cache set error: %s", e)
             return False
     
     async def delete(self, key: str):
@@ -59,7 +59,7 @@ class CacheManager:
             await self.redis_client.delete(key)
             return True
         except Exception as e:
-            logger.error(f"Cache delete error: {e}")
+            logger.error("Cache delete error: %s", e)
             return False
     
     async def get_user_session(self, user_id: str) -> Optional[dict]:

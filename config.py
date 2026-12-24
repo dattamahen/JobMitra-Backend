@@ -96,6 +96,9 @@ class Settings:
     KEEP_ALIVE_TIMEOUT = 5
     ENABLE_METRICS = True
 
+    # Job settings
+    DEFAULT_JOB_EXPIRY_DAYS = int(os.getenv("DEFAULT_JOB_EXPIRY_DAYS", "30"))
+
     # Deprecated - kept for backward compat
     SECRET_KEY = JWT_SECRET_KEY
     missing_env_vars = []

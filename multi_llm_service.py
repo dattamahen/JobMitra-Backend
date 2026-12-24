@@ -45,7 +45,7 @@ _CHAINS: dict[str, list[tuple[str, str]]] = {
 }
 
 # Errors that mean "this model is unavailable, try the next one"
-_RETRYABLE_FRAGMENTS = ("503", "404", "403", "permission_denied", "overloaded", "rate_limit", "quota", "capacity")
+_RETRYABLE_FRAGMENTS = ("503", "404", "403", "401", "invalid_api_key", "permission_denied", "overloaded", "rate_limit", "quota", "capacity")
 
 
 def _is_retryable(exc: Exception) -> bool:
