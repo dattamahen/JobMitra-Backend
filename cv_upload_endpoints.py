@@ -106,13 +106,27 @@ def _build_update_payload(extracted: dict, current_user: dict) -> dict:
     if extracted.get("technical_skills"):
         update["technical_skills"] = extracted["technical_skills"]
     if extracted.get("work_experience"):
-        update["work_experience"] = extracted["work_experience"]
+        merged_exp = []
+        for exp in extracted["work_experience"]:
+            item = dict(exp)
+            responsibilities = item.pop("responsibilities", None)
+            if not item.get("description") and responsibilities:
+                item["description"] = "\n".join(f"• {r}" for r in responsibilities if r)
+            elif responsibilities:
+                bullets = "\n".join(f"• {r}" for r in responsibilities if r)
+                item["description"] = f"{item['description']}\n{bullets}"
+            merged_exp.append(item)
+        update["work_experience"] = merged_exp
     if extracted.get("education"):
         update["education"] = extracted["education"]
     if extracted.get("projects"):
         update["projects"] = extracted["projects"]
     if extracted.get("certifications"):
         update["certifications"] = extracted["certifications"]
+    if extracted.get("tools"):
+        update["tools"] = extracted["tools"]
+    if extracted.get("ai_tools"):
+        update["ai_tools"] = extracted["ai_tools"]
 
     # Social links subdocument
     social: dict = {}
@@ -183,35 +197,52 @@ async def upload_cv_preview(
             detail="Document appears to be empty or unreadable.",
         )
 
-    # LLM moderation + extraction
+    # ── Step 1: Fast content moderation ──────────────────────────────────────
     try:
-        variant = prompt_manager.get_random("cv_upload_parse")
-        system_prompt = variant["system_prompt"]
-        user_prompt = f"Parse this resume document:\n\n{text[:12000]}"
-        full_prompt = f"{system_prompt}\n\n{user_prompt}"
-
-        ai_response = await llm.generate(full_prompt, "gemini")
-        content = ai_response.get("content", "").strip()
-
-        # Strip markdown fences
-        content = re.sub(r"^```(?:json)?\s*", "", content)
-        content = re.sub(r"\s*```$", "", content).strip()
-
-        result = json.loads(content)
+        mod_variant = prompt_manager.get_by_id("cv_upload_parse", "cup_moderation")
+        mod_prompt = f"{mod_variant['system_prompt']}\n\nDocument:\n{text[:3000]}"
+        mod_response = await llm.generate(mod_prompt, task_type="lite", temperature=0.0)
+        mod_content = mod_response.get("content", "").strip()
+        mod_content = re.sub(r"^```(?:json)?\s*", "", mod_content)
+        mod_content = re.sub(r"\s*```$", "", mod_content).strip()
+        mod_result = json.loads(mod_content)
     except json.JSONDecodeError:
-        logger.error("LLM returned non-JSON for CV upload")
-        raise HTTPException(status_code=500, detail="Failed to parse document. Please try again.")
+        logger.error("Moderation LLM returned non-JSON")
+        raise HTTPException(status_code=500, detail="Failed to analyse document. Please try again.")
     except Exception as e:
-        logger.error("LLM error during CV upload: %s", e)
+        logger.error("Moderation LLM error: %s", e)
         raise HTTPException(status_code=500, detail="Document analysis failed.")
 
-    if result.get("rejected"):
+    if mod_result.get("rejected") or not mod_result.get("is_resume"):
         raise HTTPException(
             status_code=422,
-            detail=f"Document rejected: {result.get('reason', 'Not a valid resume')}",
+            detail=f"Document rejected: {mod_result.get('reason') or 'Not a valid resume'}",
         )
 
-    extracted = result.get("extracted", {})
+    # ── Step 2: Quality extraction ───────────────────────────────────────────
+    try:
+        ext_variant = prompt_manager.get_by_id("cv_upload_parse", "cup_extraction")
+        ext_prompt = f"{ext_variant['system_prompt']}\n\nRESUME TEXT:\n{text[:30000]}"
+        ext_response = await llm.generate(ext_prompt, task_type="quality", temperature=0.1)
+        ext_content = ext_response.get("content", "").strip()
+        ext_content = re.sub(r"^```(?:json)?\s*", "", ext_content)
+        ext_content = re.sub(r"\s*```$", "", ext_content).strip()
+        logger.info("CV extraction raw (first 500): %s", ext_content[:500])
+        extracted = json.loads(ext_content)
+    except json.JSONDecodeError:
+        logger.error("Extraction LLM returned non-JSON")
+        raise HTTPException(status_code=500, detail="Failed to parse document. Please try again.")
+    except Exception as e:
+        logger.error("Extraction LLM error: %s", e)
+        raise HTTPException(status_code=500, detail="Document analysis failed.")
+
+    logger.info(
+        "CV extraction complete — skills:%d technical_skills:%d tools:%d ai_tools:%d",
+        len(extracted.get("skills") or []),
+        len(extracted.get("technical_skills") or []),
+        len(extracted.get("tools") or []),
+        len(extracted.get("ai_tools") or []),
+    )
     warnings: list[str] = []
 
     # Warn if identity fields differ (but logged-in values will win on confirm)
